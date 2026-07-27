@@ -8,14 +8,10 @@ import (
 )
  
 func main() {
-	// собираем зависимости: хранилище → хендлер
 	store := storage.NewMemStorage()
-	h := handlers.New(store)
+	router := handlers.NewRouter(store)
  
-	mux := http.NewServeMux()
-	mux.HandleFunc("/update/", h.Update)
- 
-	if err := http.ListenAndServe(":8080", mux); err != nil {
+	if err := http.ListenAndServe(":8080", router); err != nil {
 		panic(err)
 	}
 }
