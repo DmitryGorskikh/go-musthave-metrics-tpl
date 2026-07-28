@@ -2,6 +2,7 @@ package main
  
 import (
 	"flag"
+	"os"
 	"fmt"
 	"math/rand"
 	"net/http"
@@ -69,10 +70,28 @@ func main() {
 	pollSec := flag.Int("p", 2, "интервал опроса метрик, cek")
 	flag.Parse()
 
-	serverAddr = "http://" + *addr
+	address := *addr
+	report := *reportSec
+	poll := *pollSec
 
-	pollInterval := time.Duration(*pollSec) * time.Second
-	reportInterval := time.Duration(*reportSec) * time.Second
+	if v := os.Getenv("ADDRESS"); v != "" {
+		address = v
+	}
+	if v := os.Getenv("REPORT_INTERVAL"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			report = n
+		}
+	}
+	if v := os.Getenv("POLL_INTERVAL"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			poll = n
+		}
+	}
+
+	serverAddr = "http://" + address
+
+	pollInterval := time.Duration(poll) * time.Second
+	reportInterval := time.Duration(report) * time.Second
 
 	var memStats runtime.MemStats
 	client := &http.Client{}
