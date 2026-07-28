@@ -6,6 +6,7 @@ import (
 	"strconv"
  
 	"github.com/go-chi/chi/v5"
+	"github.com/dmitrygorskikh/go-musthave-metrics-tpl/internal/logger"
 )
  
 type Repository interface {
@@ -29,6 +30,7 @@ func New(repo Repository) *Handler {
 func NewRouter(repo Repository) chi.Router {
 	h := New(repo)
 	r := chi.NewRouter()
+	r.Use(logger.RequestLogger)
 	r.Get("/", h.List)
 	r.Post("/update/{type}/{name}/{value}", h.Update)
 	r.Get("/value/{type}/{name}", h.Value)
