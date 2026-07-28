@@ -1,6 +1,7 @@
 package main
  
 import (
+	"flag"
 	"fmt"
 	"math/rand"
 	"net/http"
@@ -10,11 +11,6 @@ import (
 )
  
 var serverAddr = "http://localhost:8080"
- 
-const (
-	pollInterval   = 2 * time.Second
-	reportInterval = 10 * time.Second
-)
 
 func collectGauges(m *runtime.MemStats) map[string]float64 {
 	runtime.ReadMemStats(m)
@@ -68,6 +64,16 @@ func sendMetric(client *http.Client, mType, name, value string) error {
 }
  
 func main() {
+	addr := flag.String("a", "localhost:8080", "адрес HTTP-сервера")
+	reportSec := flag.Int("r", 10, "интервал отправки метрик, сек")
+	pollSec := flag.Int("p", 2, "интервал опроса метрик, cek")
+	flag.Parse()
+
+	serverAddr = "http://" + *addr
+
+	pollInterval := time.Duration(*pollSec) * time.Second
+	reportInterval := time.Duration(*reportSec) * time.Second
+
 	var memStats runtime.MemStats
 	client := &http.Client{}
  

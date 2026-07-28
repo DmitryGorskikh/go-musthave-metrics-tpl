@@ -1,6 +1,7 @@
 package main
- 
+
 import (
+	"flag"
 	"net/http"
 
 	"github.com/dmitrygorskikh/go-musthave-metrics-tpl/internal/handlers"
@@ -8,10 +9,13 @@ import (
 )
  
 func main() {
+	addr := flag.String("a", "localhost:8080", "адрес запуска HTTP-сервера")
+	flag.Parse()
+
 	store := storage.NewMemStorage()
 	router := handlers.NewRouter(store)
  
-	if err := http.ListenAndServe(":8080", router); err != nil {
+	if err := http.ListenAndServe(*addr, router); err != nil {
 		panic(err)
 	}
 }
