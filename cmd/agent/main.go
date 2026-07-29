@@ -1,6 +1,8 @@
 package main
  
 import (
+	"bytes"
+	"encoding/json"
 	"flag"
 	"os"
 	"fmt"
@@ -9,6 +11,8 @@ import (
 	"runtime"
 	"strconv"
 	"time"
+
+	"github.com/dmitrygorskikh/go-musthave-metrics-tpl/internal/model"
 )
  
 var serverAddr = "http://localhost:8080"
@@ -48,14 +52,18 @@ func collectGauges(m *runtime.MemStats) map[string]float64 {
 	}
 }
 
-func sendMetric(client *http.Client, mType, name, value string) error {
-	url := fmt.Sprintf("%s/update/%s/%s/%s", serverAddr, mType, name, value)
- 
-	req, err := http.NewRequest(http.MethodPost, url, nil)
+func sendMetric(client *http.Client, m model.Metrics) error {
+	data, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "text/plain")
+ 
+	url := serverAddr + "/update/"
+	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(data))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
  
 	resp, err := client.Do(req)
 	if err != nil {
@@ -65,15 +73,18 @@ func sendMetric(client *http.Client, mType, name, value string) error {
 }
  
 func main() {
+	// флаги агента; интервалы задаются В СЕКУНДАХ
 	addr := flag.String("a", "localhost:8080", "адрес HTTP-сервера")
 	reportSec := flag.Int("r", 10, "интервал отправки метрик, сек")
-	pollSec := flag.Int("p", 2, "интервал опроса метрик, cek")
+	pollSec := flag.Int("p", 2, "интервал опроса метрик, сек")
 	flag.Parse()
-
+ 
+	// стартуем со значений флагов/дефолтов
 	address := *addr
 	report := *reportSec
 	poll := *pollSec
-
+ 
+	// переменные окружения имеют приоритет над флагами
 	if v := os.Getenv("ADDRESS"); v != "" {
 		address = v
 	}
@@ -87,39 +98,46 @@ func main() {
 			poll = n
 		}
 	}
-
+ 
+	// адрес приходит как host:port — добавляем схему для запросов
 	serverAddr = "http://" + address
-
+ 
+	// секунды → time.Duration
 	pollInterval := time.Duration(poll) * time.Second
 	reportInterval := time.Duration(report) * time.Second
-
+ 
 	var memStats runtime.MemStats
 	client := &http.Client{}
  
 	var pollCount int64
 	var gauges map[string]float64
- 
 	lastReport := time.Now()
  
 	for {
 		time.Sleep(pollInterval)
  
+		// POLL
 		gauges = collectGauges(&memStats)
 		pollCount++
  
+		// REPORT раз в reportInterval
 		if time.Since(lastReport) >= reportInterval {
 			for name, v := range gauges {
-				value := strconv.FormatFloat(v, 'f', -1, 64)
-				if err := sendMetric(client, "gauge", name, value); err != nil {
+				val := v // копия, чтобы взять адрес именно этого значения
+				m := model.Metrics{ID: name, MType: "gauge", Value: &val}
+				if err := sendMetric(client, m); err != nil {
 					fmt.Println("ошибка отправки gauge:", err)
 				}
 			}
-			pc := strconv.FormatInt(pollCount, 10)
-			if err := sendMetric(client, "counter", "PollCount", pc); err != nil {
+ 
+			delta := pollCount
+			m := model.Metrics{ID: "PollCount", MType: "counter", Delta: &delta}
+			if err := sendMetric(client, m); err != nil {
 				fmt.Println("ошибка отправки counter:", err)
 			}
  
 			lastReport = time.Now()
 			fmt.Printf("метрики отправлены, PollCount=%d\n", pollCount)
 		}
-	}}
+	}
+}

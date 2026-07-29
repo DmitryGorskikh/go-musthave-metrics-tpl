@@ -1,14 +1,17 @@
 package handlers
  
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
  
 	"github.com/go-chi/chi/v5"
-	"github.com/dmitrygorskikh/go-musthave-metrics-tpl/internal/logger"
-)
  
+	"github.com/dmitrygorskikh/go-musthave-metrics-tpl/internal/logger"
+	"github.com/dmitrygorskikh/go-musthave-metrics-tpl/internal/model"
+)
+
 type Repository interface {
 	UpdateGauge(name string, value float64)
 	UpdateCounter(name string, value int64)
@@ -25,23 +28,99 @@ type Handler struct {
 func New(repo Repository) *Handler {
 	return &Handler{repo: repo}
 }
- 
 
 func NewRouter(repo Repository) chi.Router {
 	h := New(repo)
+ 
 	r := chi.NewRouter()
 	r.Use(logger.RequestLogger)
 	r.Get("/", h.List)
+ 
+	r.Post("/update/", h.UpdateJSON)
+	r.Post("/value/", h.ValueJSON)
+ 
 	r.Post("/update/{type}/{name}/{value}", h.Update)
 	r.Get("/value/{type}/{name}", h.Value)
 	return r
+}
+
+func (h *Handler) UpdateJSON(w http.ResponseWriter, r *http.Request) {
+	var m model.Metrics
+	if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+	if m.ID == "" {
+		http.Error(w, "metric id required", http.StatusNotFound)
+		return
+	}
+ 
+	switch m.MType {
+	case "gauge":
+		if m.Value == nil {
+			http.Error(w, "value required", http.StatusBadRequest)
+			return
+		}
+		h.repo.UpdateGauge(m.ID, *m.Value)
+		cur, _ := h.repo.Gauge(m.ID)
+		m.Value = &cur
+ 
+	case "counter":
+		if m.Delta == nil {
+			http.Error(w, "delta required", http.StatusBadRequest)
+			return
+		}
+		h.repo.UpdateCounter(m.ID, *m.Delta)
+		cur, _ := h.repo.Counter(m.ID)
+		m.Delta = &cur
+ 
+	default:
+		http.Error(w, "unknown metric type", http.StatusBadRequest)
+		return
+	}
+ 
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(m)
+}
+
+func (h *Handler) ValueJSON(w http.ResponseWriter, r *http.Request) {
+	var m model.Metrics
+	if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
+		http.Error(w, "invalid json", http.StatusBadRequest)
+		return
+	}
+ 
+	switch m.MType {
+	case "gauge":
+		v, ok := h.repo.Gauge(m.ID)
+		if !ok {
+			http.Error(w, "metric not found", http.StatusNotFound)
+			return
+		}
+		m.Value = &v
+ 
+	case "counter":
+		v, ok := h.repo.Counter(m.ID)
+		if !ok {
+			http.Error(w, "metric not found", http.StatusNotFound)
+			return
+		}
+		m.Delta = &v
+ 
+	default:
+		http.Error(w, "unknown metric type", http.StatusBadRequest)
+		return
+	}
+ 
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(m)
 }
 
 func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 	metricType := chi.URLParam(r, "type")
 	name := chi.URLParam(r, "name")
 	rawValue := chi.URLParam(r, "value")
-
+ 
 	switch metricType {
 	case "gauge":
 		value, err := strconv.ParseFloat(rawValue, 64)
